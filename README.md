@@ -61,9 +61,20 @@ node test-onedrive.js
 # Keep the uploaded file instead of deleting it
 node test-onedrive.js --keep
 
+# Show the raw HTTP responses (status, content-type, full JSON body) for every call
+node test-onedrive.js --raw
+
 # Diagnose permission/credential problems (decodes token, probes endpoints)
 node diagnose.js
+
+# Diagnose with full raw output (entire decoded token payload + full response bodies)
+node diagnose.js --raw
 ```
+
+> `--raw` prints the complete Graph responses so you can inspect exactly what the
+> API returns. Secret values are masked: the access-token JWT string is never
+> printed, though `diagnose.js --raw` does show the token's **decoded claims**
+> (which include IDs like tenant/app ID — keep that output private).
 
 A successful test run ends with **"All checks passed"**. Any failure prints the
 exact Graph error code/message and a hint about the likely cause.

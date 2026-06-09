@@ -42,15 +42,44 @@ const ok = (m) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
 const fail = (m) => console.log(`  \x1b[31m✗\x1b[0m ${m}`);
 const step = (n, m) => console.log(`\n\x1b[1m[${n}] ${m}\x1b[0m`);
 
-// Read an error body as text, then try to surface the Graph error message.
-async function describeError(res) {
-  const text = await res.text();
+// Print the raw HTTP response (status + headers + body) when --raw is passed.
+const RAW = process.argv.includes("--raw");
+function showRaw(label, res, bodyText) {
+  if (!RAW) return;
+  console.log(`\x1b[90m  ── raw: ${label} ──\x1b[0m`);
+  console.log(`\x1b[90m  HTTP ${res.status} ${res.statusText}\x1b[0m`);
+  const ct = res.headers.get("content-type") || "";
+  console.log(`\x1b[90m  content-type: ${ct}\x1b[0m`);
+  let pretty = bodyText;
+  if (ct.includes("application/json")) {
+    try {
+      pretty = JSON.stringify(JSON.parse(bodyText), null, 2);
+    } catch {}
+  }
+  console.log("\x1b[90m" + (pretty || "(empty body)") + "\x1b[0m");
+  console.log("\x1b[90m  ──────────\x1b[0m");
+}
+
+// Surface the Graph error message from an already-read response body.
+function describeText(res, text) {
   try {
     const json = JSON.parse(text);
     const e = json.error || {};
     return `${res.status} ${res.statusText} — ${e.code || "?"}: ${e.message || text}`;
   } catch {
     return `${res.status} ${res.statusText} — ${text || "(empty body)"}`;
+  }
+}
+
+// Mask secret values before printing a raw token response.
+function redactToken(text) {
+  try {
+    const json = JSON.parse(text);
+    if (json.access_token) json.access_token = "(redacted — JWT)";
+    if (json.refresh_token) json.refresh_token = "(redacted)";
+    return JSON.stringify(json, null, 2);
+  } catch {
+    return text;
   }
 }
 
@@ -90,15 +119,18 @@ async function main() {
       `https://login.microsoftonline.com/${TENANT_ID}/oauth2/v2.0/token`,
       { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body }
     );
+    const text = await res.text();
+    // In raw mode, redact the actual token/secret values from the dump.
+    showRaw("POST /oauth2/v2.0/token", res, redactToken(text));
     if (!res.ok) {
-      fail(`Token request failed: ${await describeError(res)}`);
+      fail(`Token request failed: ${describeText(res, text)}`);
       console.log(
         "\nCommon causes: wrong tenant/client ID, expired or wrong client secret value,\n" +
           "or the secret ID was used instead of the secret VALUE."
       );
       process.exit(1);
     }
-    const json = await res.json();
+    const json = JSON.parse(text);
     token = json.access_token;
     ok(`Token acquired (expires in ${json.expires_in}s). Connectivity + credentials OK.`);
   }
@@ -110,8 +142,10 @@ async function main() {
   step(2, "Reading target user's drive (permission check)");
   {
     const res = await fetch(`${userBase}/drive`, { headers: auth });
+    const text = await res.text();
+    showRaw("GET /drive", res, text);
     if (!res.ok) {
-      fail(`Cannot read drive: ${await describeError(res)}`);
+      fail(`Cannot read drive: ${describeText(res, text)}`);
       console.log(
         "\nIf this is 403/Authorization_RequestDenied, the app likely lacks the\n" +
           "Files.ReadWrite.All APPLICATION permission with admin consent granted.\n" +
@@ -119,7 +153,7 @@ async function main() {
       );
       process.exit(1);
     }
-    const drive = await res.json();
+    const drive = JSON.parse(text);
     ok(`Drive found: "${drive.name}" (type: ${drive.driveType}, id: ${drive.id})`);
     if (drive.quota) {
       const gb = (n) => (n / 1024 ** 3).toFixed(2);
@@ -145,11 +179,13 @@ async function main() {
       headers: { ...auth, "Content-Type": "text/plain" },
       body: fileContent,
     });
+    const text = await res.text();
+    showRaw("PUT /drive/root:/…:/content", res, text);
     if (!res.ok) {
-      fail(`Upload failed: ${await describeError(res)}`);
+      fail(`Upload failed: ${describeText(res, text)}`);
       process.exit(1);
     }
-    const item = await res.json();
+    const item = JSON.parse(text);
     itemId = item.id;
     ok(`Uploaded: ${item.name} (${item.size} bytes, id: ${item.id})`);
     if (item.webUrl) ok(`Web URL: ${item.webUrl}`);
@@ -159,11 +195,12 @@ async function main() {
   step(4, "Downloading the file back (read check)");
   {
     const res = await fetch(`${userBase}/drive/items/${itemId}/content`, { headers: auth });
+    const text = await res.text();
+    showRaw("GET /drive/items/{id}/content", res, text);
     if (!res.ok) {
-      fail(`Download failed: ${await describeError(res)}`);
+      fail(`Download failed: ${describeText(res, text)}`);
       process.exit(1);
     }
-    const text = await res.text();
     if (text === fileContent) {
       ok("Downloaded content matches what was uploaded. Round-trip verified.");
     } else {
@@ -180,10 +217,12 @@ async function main() {
       method: "DELETE",
       headers: auth,
     });
+    const text = await res.text();
+    showRaw("DELETE /drive/items/{id}", res, text);
     if (res.ok || res.status === 204) {
       ok("Test file deleted.");
     } else {
-      fail(`Could not delete test file (left in place): ${await describeError(res)}`);
+      fail(`Could not delete test file (left in place): ${describeText(res, text)}`);
     }
   } else {
     ok(`Left in place at: ${filePath}`);

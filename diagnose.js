@@ -37,6 +37,8 @@ function decodeJwt(token) {
   return JSON.parse(json);
 }
 
+const RAW = process.argv.includes("--raw");
+
 async function probe(label, url, headers) {
   const res = await fetch(url, { headers });
   const body = await res.text();
@@ -47,6 +49,13 @@ async function probe(label, url, headers) {
   } catch {}
   const line = `${label}: ${res.status} ${res.statusText} — ${msg}`;
   res.ok ? ok(line) : bad(line);
+  if (RAW) {
+    let pretty = body;
+    try {
+      pretty = JSON.stringify(JSON.parse(body), null, 2);
+    } catch {}
+    console.log("\x1b[90m" + (pretty || "(empty body)").replace(/^/gm, "      ") + "\x1b[0m");
+  }
   return { res, body };
 }
 
@@ -80,6 +89,10 @@ async function main() {
   // 2. Decode + show the granted application permissions
   console.log("\n\x1b[1mToken claims\x1b[0m");
   const claims = decodeJwt(token);
+  if (RAW) {
+    // Full decoded JWT payload (the token string itself is NOT printed).
+    console.log("\x1b[90m" + JSON.stringify(claims, null, 2).replace(/^/gm, "  ") + "\x1b[0m");
+  }
   info(`aud (audience) : ${claims.aud}`);
   info(`tid (tenant)   : ${claims.tid}`);
   info(`app name       : ${claims.app_displayname || "(none)"}`);

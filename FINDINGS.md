@@ -67,6 +67,71 @@ specific 401 `generalException`.
 
 ---
 
+## Raw API responses
+
+Captured with `--raw`. **Secrets and tenant identifiers are redacted**; only the
+structure and error codes are kept.
+
+### Token request — `POST /oauth2/v2.0/token` → `200 OK`
+The token is issued successfully (credentials are valid). The JWT string itself
+is never printed by the tool.
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3599,
+  "ext_expires_in": 3599,
+  "access_token": "(redacted — JWT)"
+}
+```
+
+### Decoded token claims (key fields)
+The decisive field is `roles` — it is **absent**, meaning no application
+permission is consented. (Tenant/app/object IDs redacted.)
+
+```json
+{
+  "aud": "https://graph.microsoft.com",
+  "app_displayname": "Lacy Financial file upload",
+  "appid": "(redacted)",
+  "idtyp": "app",
+  "oid": "(redacted)",
+  "tid": "(redacted)",
+  "ver": "1.0"
+  // NOTE: no "roles" claim present
+}
+```
+
+### `GET /me/.../drive` → `401 Unauthorized`
+
+```json
+{
+  "error": {
+    "code": "generalException",
+    "message": "General exception while processing",
+    "innerError": { "date": "...", "request-id": "(redacted)" }
+  }
+}
+```
+
+### `GET /organization` and `GET /users/{target}` → `403 Forbidden`
+
+```json
+{
+  "error": {
+    "code": "Authorization_RequestDenied",
+    "message": "Insufficient privileges to complete the operation.",
+    "innerError": { "date": "...", "request-id": "(redacted)" }
+  }
+}
+```
+
+> To regenerate this output yourself: `node diagnose.js --raw` (full decoded
+> claims + bodies) or `node test-onedrive.js --raw` (per-step bodies). The raw
+> output contains tenant/app IDs — keep it private.
+
+---
+
 ## Root cause
 
 The app registration **"Lacy Financial file upload"** does not have any
