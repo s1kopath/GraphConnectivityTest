@@ -1,0 +1,12 @@
+{
+  "name": "onedrive-graph-test",
+  "version": "1.0.0",
+  "description": "Test Microsoft Graph (OneDrive) app-only credentials: connectivity, permissions, upload, and read-back.",
+  "type": "module",
+  "scripts": {
+    "test:graph": "node test-onedrive.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
